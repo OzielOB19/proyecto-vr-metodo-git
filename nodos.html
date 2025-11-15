@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Nodos</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+
+<body class="bg-slate-900 text-white min-h-screen">
+  <div class="max-w-5xl mx-auto p-4">
+    <h1 class="text-2xl font-bold mb-2">Nodos</h1>
+    <p id="nodesCounter" class="text-sm text-slate-300 mb-4">
+      Nodos registrados: 0 / 48
+    </p>
+
+    <form id="form" class="grid md:grid-cols-5 gap-2 bg-slate-800 p-3 rounded-xl">
+
+      <input id="name" class="px-3 py-2 rounded-lg text-black" placeholder="Nombre del nodo *" required>
+
+      <input id="ip" class="px-3 py-2 rounded-lg text-black" placeholder="IP (opcional)">
+
+      <input id="portsCount" type="number" min="1" max="48" class="px-3 py-2 rounded-lg text-black" placeholder="Puertos (1-48) *" required>
+
+      <select id="switchRef" class="px-3 py-2 rounded-lg text-black">
+        <option value="">Switch (opcional)</option>
+      </select>
+
+      <button id="addButton" class="bg-yellow-400 hover:bg-yellow-300 text-black font-semibold rounded-lg px-4 py-2 md:col-span-5">
+        Añadir
+      </button>
+
+    </form>
+
+   <div class="mt-6 overflow-x-auto bg-slate-800 rounded-xl">
+      <table class="min-w-full text-sm">
+        <thead class="bg-slate-700 text-slate-200">
+          <tr>
+            <th class="text-left px-4 py-2">Nombre</th>
+            <th class="text-left px-4 py-2">IP</th>
+            <th class="text-left px-4 py-2">Puertos</th>
+            <th class="text-left px-4 py-2">Switch</th>
+            <th class="text-left px-4 py-2">Acciones</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="qrModal" class="fixed inset-0 bg-black/70 hidden items-center justify-center p-4">
+    <div class="bg-white text-black rounded-2xl p-4 w-full max-w-sm">
+      <div class="flex justify-between items-center mb-2">
+        <h2 id="qrTitle" class="font-semibold">QR</h2>
+        <button class="px-2 py-1 rounded bg-slate-200" onclick="closeQR()">Cerrar</button>
+      </div>
+      <div class="flex flex-col items-center gap-3">
+        <div id="qrContainer" class="bg-white p-2 rounded"></div>
+        <div class="flex gap-2">
+          <a id="qrDownload" class="px-3 py-2 bg-green-500 text-white rounded" download>Descargar PNG</a>
+          <button id="qrCopy" class="px-3 py-2 bg-slate-800 text-white rounded">Copiar enlace / texto</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <script>
+
+    const SUPABASE_URL = "https://pxhrxklivgsuhnqwwjsf.supabase.co";
+    const SUPABASE_ANON_KEY =
+      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB4aHJ4a2xpdmdzdWhucXd3anNmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjMxODY0NDYsImV4cCI6MjA3ODc2MjQ0Nn0.FScQv8Xg9YGForF6QCPaGoKWfEnFJFCSjg2hlPZxqw8";
+
+    const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const tbody = document.getElementById("tbody");
+    const nodesCounter = document.getElementById("nodesCounter");
+    const addButton = document.getElementById("addButton");
+    const switchSelect = document.getElementById("switchRef");
+    const MAX_NODES = 48;
+
+    const ipRegex =
+      /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+
+
+    async function loadSwitchOptions() {
+      const { data } = await supabase
+        .from("switches")
+        .select("name")
+        .order("name");
+
+      while (switchSelect.options.length > 1) switchSelect.remove(1);
+
+      data?.forEach(sw => {
+        const opt = document.createElement("option");
+        opt.value = sw.name;
+        opt.textContent = sw.name;
+        switchSelect.appendChild(opt);
+      });
+    }
+
+    async function loadNodes() {
+      const { data } = await supabase
+        .from("nodos")
+        .select("*")
+        .order("created_at");
+
+      tbody.innerHTML = "";
+
+      data.forEach(n => tbody.insertAdjacentHTML("beforeend", rowHTML(n)));
+
+      const total = data.length;
+      nodesCounter.textContent = `Nodos registrados: ${total} / ${MAX_NODES}`;
+
+      if (total >= MAX_NODES) {
+        addButton.disabled = true;
+        addButton.classList.add("opacity-50", "cursor-not-allowed");
+
+        if (!document.getElementById("limitMsg")) {
+          const msg = document.createElement("p");
+          msg.id = "limitMsg";
+          msg.className = "text-red-400 font-semibold mt-2 md:col-span-6";
+          msg.textContent = "⚠ Ya existen 48 nodos, no se pueden agregar más.";
+          document.getElementById("form").appendChild(msg);
+        }
+      } else {
+        addButton.disabled = false;
+        addButton.classList.remove("opacity-50", "cursor-not-allowed");
+        const msg = document.getElementById("limitMsg");
+        if (msg) msg.remove();
+      }
+    }
+
+
+    function rowHTML(d) {
+      const ipHtml = d.ip
+        ? `<code class="bg-slate-200 text-black px-1 py-0.5 rounded">${d.ip}</code>`
+        : `<span class="text-slate-400 text-xs">Sin IP</span>`;
+
+      const portsHtml = `
+        <span class="inline-flex px-2 py-0.5 rounded-full bg-emerald-500/80 text-xs font-semibold">
+          ${d.ports_count} puertos
+        </span>
+      `;
+
+      const switchHtml = d.switch_name || "<span class='text-slate-400 text-xs'>N/A</span>";
+
+      return `
+        <tr class="border-b border-slate-700">
+          <td class="px-4 py-2">${d.name}</td>
+          <td class="px-4 py-2">${ipHtml}</td>
+          <td class="px-4 py-2">${portsHtml}</td>
+          <td class="px-4 py-2">${switchHtml}</td>
+
+          <td class="px-4 py-2 flex gap-1 flex-wrap">
+
+            ${d.ip && ipRegex.test(d.ip) ? 
+              `<button onclick="openIP('${d.ip}')" 
+                class="bg-blue-500 hover:bg-blue-400 text-white text-xs px-2 py-1 rounded">Abrir</button>`
+              : ""
+            }
+
+            <button onclick="showQR('${encodeURIComponent(d.name)}','${d.ip || ""}')"
+              class="bg-green-600 hover:bg-green-500 text-white text-xs px-2 py-1 rounded">QR</button>
+
+            <button onclick="deleteNode('${d.id}')"
+              class="bg-red-600 hover:bg-red-500 text-white text-xs px-2 py-1 rounded">Eliminar</button>
+          </td>
+        </tr>
+      `;
+    }
+
+
+    loadSwitchOptions();
+    loadNodes();
+
+    supabase
+      .channel("nodos-changes")
+      .on("postgres_changes", { event: "*", schema: "public", table: "nodos" }, loadNodes)
+      .subscribe();
+
+    document.getElementById("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+
+      const { count } = await supabase
+        .from("nodos")
+        .select("id", { count: "exact", head: true });
+
+      if (count >= MAX_NODES) {
+        return alert("⚠ Máximo 48 nodos permitidos.");
+      }
+
+      const name = document.getElementById("name").value.trim();
+      const ip = document.getElementById("ip").value.trim();
+      const portsCount = parseInt(
+        document.getElementById("portsCount").value.trim()
+      );
+      const switchName = document.getElementById("switchRef").value.trim();
+
+      if (!name) return alert("El nombre es obligatorio.");
+      if (!portsCount || portsCount < 1 || portsCount > 48)
+        return alert("Puertos debe ser un número entre 1 y 48.");
+
+      if (ip && !ipRegex.test(ip)) return alert("IP inválida.");
+
+      const { error } = await supabase.from("nodos").insert([{
+        name,
+        ip: ip || null,
+        ports_count: portsCount,
+        type: "computadora",    // 
+        switch_name: switchName || null
+      }]);
+
+      if (error) {
+        console.error(error);
+        return alert("Error al guardar el nodo.");
+      }
+
+      e.target.reset();
+    });
+    async function deleteNode(id) {
+      if (!confirm("¿Eliminar este nodo?")) return;
+      await supabase.from("nodos").delete().eq("id", id);
+    }
+    window.deleteNode = deleteNode;
+
+    function openIP(ip) {
+      window.open("http://" + ip, "_blank");
+    }
+    window.openIP = openIP;
+
+    function showQR(nameEncoded, ip) {
+      const name = decodeURIComponent(nameEncoded);
+
+      const payload = ip && ipRegex.test(ip)
+        ? "http://" + ip
+        : `Nodo: ${name}`;
+
+      document.getElementById("qrTitle").textContent = name;
+
+      const box = document.getElementById("qrContainer");
+      box.innerHTML = "";
+
+      new QRCode(box, { text: payload, width: 220, height: 220 });
+
+      setTimeout(() => {
+        const canvas = box.querySelector("canvas");
+        document.getElementById("qrDownload").href =
+          canvas.toDataURL("image/png");
+        document.getElementById("qrDownload").download = `qr_${name}.png`;
+
+        document.getElementById("qrCopy").onclick = async () => {
+          await navigator.clipboard.writeText(payload);
+          alert("Copiado: " + payload);
+        };
+      }, 200);
+
+      const modal = document.getElementById("qrModal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+    }
+    window.showQR = showQR;
+
+    function closeQR() {
+      const modal = document.getElementById("qrModal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+    window.closeQR = closeQR;
+
+  </script>
+</body>
+</html>

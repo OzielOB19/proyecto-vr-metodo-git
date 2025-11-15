@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Información del Switch</title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+
+<body class="bg-slate-900 text-white min-h-screen p-4">
+
+  <h1 class="text-2xl font-bold mb-4">Información del Switch</h1>
+
+  <div id="status" class="text-yellow-300 mb-4">
+    Cargando datos...
+  </div>
+
+  <div id="switchData" class="hidden bg-slate-800 p-4 rounded-xl space-y-2"></div>
+
+  <script>
+    // ==============================
+    // 1) Configuración Supabase
+    // ==============================
+    const supabase = window.supabase.createClient(
+      "https://pxhrxklivgsuhnqwwjsf.supabase.co",
+      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB4aHJ4a2xpdmdzdWhucXd3anNmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjMxODY0NDYsImV4cCI6MjA3ODc2MjQ0Nn0.FScQv8Xg9YGForF6QCPaGoKWfEnFJFCSjg2hlPZxqw8"
+    );
+
+    const statusEl = document.getElementById("status");
+    const box = document.getElementById("switchData");
+
+    // ==============================
+    // 2) Leer ?id= de la URL
+    // ==============================
+    const params = new URLSearchParams(window.location.search);
+    const qr_id = params.get("id");
+
+    if (!qr_id) {
+      statusEl.textContent = "❌ Falta el parámetro id en la URL.";
+      throw new Error("No id");
+    }
+
+    // ==============================
+    // 3) Consultar el switch usando qr_id
+    // ==============================
+    async function loadSwitch() {
+      const { data, error } = await supabase
+        .from("switches")
+        .select("*")
+        .eq("qr_id", qr_id)   // <- AQUÍ ESTÁ LA MAGIA
+        .single();
+
+      if (error || !data) {
+        statusEl.textContent = "❌ No se encontró ningún switch con ese QR ID.";
+        console.error(error);
+        return;
+      }
+
+      statusEl.classList.add("hidden");
+      box.classList.remove("hidden");
+
+      box.innerHTML = `
+        <p><span class="text-yellow-300 font-semibold">Nombre:</span> ${data.name}</p>
+        <p><span class="text-yellow-300 font-semibold">IP:</span> ${data.ip}</p>
+        <p><span class="text-yellow-300 font-semibold">Ubicación:</span> ${data.location || "-"}</p>
+        <p><span class="text-yellow-300 font-semibold">Puertos:</span> ${data.ports || "-"}</p>
+        <p><span class="text-yellow-300 font-semibold">Modelo:</span> ${data.model || "-"}</p>
+
+        <p class="mt-3 text-xs text-slate-400">ID QR: ${data.qr_id}</p>
+        <p class="text-xs text-slate-400">ID Interno Supabase: ${data.id}</p>
+      `;
+    }
+
+    loadSwitch();
+  </script>
+
+</body>
+</html>

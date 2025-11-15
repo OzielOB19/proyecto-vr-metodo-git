@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Switches</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+
+<body class="bg-slate-900 text-white min-h-screen">
+  <div class="max-w-5xl mx-auto p-4">
+    <h1 class="text-2xl font-bold mb-4">Switches</h1>
+
+    <!-- Formulario -->
+    <form id="form" class="grid md:grid-cols-6 gap-2 bg-slate-800 p-3 rounded-xl">
+      <input id="name" class="px-3 py-2 rounded-lg text-black" placeholder="Nombre *" required>
+      <input id="ip" class="px-3 py-2 rounded-lg text-black" placeholder="IP (ej. 192.168.1.10) *" required>
+      <input id="location" class="px-3 py-2 rounded-lg text-black" placeholder="Ubicación">
+      <input id="ports" class="px-3 py-2 rounded-lg text-black" placeholder="Puertos (ej. 1-24)">
+      <input id="model" class="px-3 py-2 rounded-lg text-black" placeholder="Modelo">
+      <button class="bg-yellow-400 hover:bg-yellow-300 text-black font-semibold rounded-lg px-4 py-2">
+        Añadir
+      </button>
+    </form>
+
+    <!-- Botón PDF -->
+    <div class="mt-4 flex justify-center">
+  <button id="btnPdf" class="bg-purple-500 hover:bg-purple-400 text-white text-sm font-semibold px-4 py-2 rounded-lg">
+    Descargar
+  </button>
+</div>
+
+
+    <!-- Tabla -->
+    <div class="mt-6 overflow-x-auto bg-slate-800 rounded-xl">
+      <table class="min-w-full text-sm">
+        <thead class="bg-slate-700 text-slate-200">
+          <tr>
+            <th class="text-left px-4 py-2">Nombre</th>
+            <th class="text-left px-4 py-2">IP</th>
+            <th class="text-left px-4 py-2">Ubicación</th>
+            <th class="text-left px-4 py-2">Puertos</th>
+            <th class="text-left px-4 py-2">Modelo</th>
+            <th class="text-left px-4 py-2">ID QR</th>
+            <th class="text-left px-4 py-2">Acciones</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Modal QR -->
+  <div id="qrModal" class="fixed inset-0 bg-black/70 hidden items-center justify-center p-4">
+    <div class="bg-white text-black rounded-2xl p-4 w-full max-w-sm">
+      <div class="flex justify-between items-center mb-2">
+        <h2 id="qrTitle" class="font-semibold">QR del switch</h2>
+        <button class="px-2 py-1 rounded bg-slate-200" onclick="closeQR()">Cerrar</button>
+      </div>
+      <div class="flex flex-col items-center gap-3">
+        <div id="qrContainer" class="bg-white p-2 rounded"></div>
+        <p id="qrCodeText" class="text-xs text-slate-600 break-all text-center"></p>
+        <div class="flex gap-2">
+          <a id="qrDownload" class="px-3 py-2 bg-green-500 text-white rounded center" download>Descargar PNG</a>
+          <button id="qrCopy" class="px-3 py-2 bg-slate-800 text-white rounded">Copiar texto</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Supabase JS -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <!-- Librería de códigos QR (qrcode.js) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <!-- jsPDF para generar PDF -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <script>
+    // ==============================
+    // 1) CONFIGURACIÓN SUPABASE
+    // ==============================
+    const SUPABASE_URL = "https://pxhrxklivgsuhnqwwjsf.supabase.co";
+    const SUPABASE_ANON_KEY =
+      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB4aHJ4a2xpdmdzdWhucXd3anNmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjMxODY0NDYsImV4cCI6MjA3ODc2MjQ0Nn0.FScQv8Xg9YGForF6QCPaGoKWfEnFJFCSjg2hlPZxqw8";
+
+    const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const tbody = document.getElementById("tbody");
+    const ipRegex =
+      /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+
+    let currentSwitches = []; // para el PDF
+
+    // ==============================
+    // 1.1) GENERAR ID ALEATORIO
+    // ==============================
+    function generateRandomId(length = 8) {
+      const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+      let result = "";
+      for (let i = 0; i < length; i++) {
+        result += chars.charAt(Math.floor(Math.random() * chars.length));
+      }
+      return result;
+    }
+
+    // ==============================
+    // 2) CARGAR SWITCHES
+    // ==============================
+    async function loadSwitches() {
+      const { data, error } = await supabase
+        .from("switches")
+        .select("*")
+        .order("created_at", { ascending: true });
+
+      if (error) {
+        console.error(error);
+        alert("Error cargando switches");
+        return;
+      }
+
+      const switches = [];
+      for (const sw of data) {
+        if (!sw.qr_id) {
+          const newQrId = generateRandomId();
+          const { error: updateError } = await supabase
+            .from("switches")
+            .update({ qr_id: newQrId })
+            .eq("id", sw.id);
+          if (!updateError) {
+            sw.qr_id = newQrId;
+          } else {
+            console.error("Error actualizando qr_id:", updateError);
+          }
+        }
+        switches.push(sw);
+      }
+
+      currentSwitches = switches; // guardamos para PDF
+
+      tbody.innerHTML = "";
+      switches.forEach(sw => {
+        tbody.insertAdjacentHTML("beforeend", rowHTML(sw));
+      });
+    }
+
+    function rowHTML(d) {
+      const esc = (str) => String(str ?? "").replace(/'/g, "\\'");
+
+      return `
+        <tr class="border-b border-slate-700">
+          <td class="px-4 py-2">${d.name}</td>
+          <td class="px-4 py-2">
+            <code class="bg-slate-200 text-black px-1 py-0.5 rounded">${d.ip}</code>
+          </td>
+          <td class="px-4 py-2">${d.location || ""}</td>
+          <td class="px-4 py-2">${d.ports || ""}</td>
+          <td class="px-4 py-2">${d.model || ""}</td>
+          <td class="px-4 py-2">
+            <span class="inline-block bg-slate-700 text-xs px-2 py-1 rounded">
+              ${d.qr_id || "-"}
+            </span>
+          </td>
+          <td class="px-4 py-2 flex gap-1 flex-wrap">
+            <button onclick="openIP('${esc(d.ip)}')" class="bg-blue-500 hover:bg-blue-400 text-white text-xs px-2 py-1 rounded">
+              Abrir
+            </button>
+            <button onclick="showQR('${esc(d.name)}','${esc(d.ip)}','${esc(d.qr_id)}')" class="bg-green-600 hover:bg-green-500 text-white text-xs px-2 py-1 rounded">
+              QR
+            </button>
+            <button onclick="deleteSwitch('${d.id}')" class="bg-red-600 hover:bg-red-500 text-white text-xs px-2 py-1 rounded">
+              Eliminar
+            </button>
+          </td>
+        </tr>
+      `;
+    }
+
+    loadSwitches();
+
+    // ==============================
+    // 3) REALTIME
+    // ==============================
+    supabase
+      .channel("switches-updates")
+      .on("postgres_changes", { event: "*", schema: "public", table: "switches" }, loadSwitches)
+      .subscribe();
+
+    // ==============================
+    // 4) AGREGAR SWITCH
+    // ==============================
+    document.getElementById("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+
+      const name = document.getElementById("name").value.trim();
+      const ip = document.getElementById("ip").value.trim();
+      const location = document.getElementById("location").value.trim();
+      const ports = document.getElementById("ports").value.trim();
+      const model = document.getElementById("model").value.trim();
+
+      if (!name || !ip) return alert("Nombre e IP obligatorios");
+      if (!ipRegex.test(ip)) return alert("IP inválida");
+
+      const qr_id = generateRandomId();
+
+      const { error } = await supabase
+        .from("switches")
+        .insert([{ name, ip, location, ports, model, qr_id }]);
+
+      if (error) {
+        console.error(error);
+        alert("Error al guardar");
+        return;
+      }
+
+      e.target.reset();
+    });
+
+    // ==============================
+    // 5) BORRAR SWITCH
+    // ==============================
+    async function deleteSwitch(id) {
+      if (!confirm("¿Eliminar este switch?")) return;
+
+      const { error } = await supabase
+        .from("switches")
+        .delete()
+        .eq("id", id);
+
+      if (error) {
+        console.error(error);
+        alert("Error al eliminar");
+      }
+    }
+    window.deleteSwitch = deleteSwitch;
+
+    // ==============================
+    // 6) ABRIR IP (opcional)
+    // ==============================
+    function openIP(ip) {
+      window.open("http://" + ip, "_blank");
+    }
+    window.openIP = openIP;
+
+    // ==============================
+    // 7) QR INDIVIDUAL (modal)
+    // ==============================
+    function showQR(name, ip, qr_id) {
+      const infoText =
+        "https://famous-liger-26f653.netlify.app/switche.html?id=" + qr_id;
+
+      document.getElementById("qrTitle").textContent = `${name} (${ip})`;
+      document.getElementById("qrCodeText").textContent = infoText;
+
+      const box = document.getElementById("qrContainer");
+      box.innerHTML = "";
+
+      new QRCode(box, {
+        text: infoText,
+        width: 220,
+        height: 220,
+        correctLevel: QRCode.CorrectLevel.M
+      });
+
+      setTimeout(() => {
+        const canvas = box.querySelector("canvas");
+        if (!canvas) return;
+
+        const png = canvas.toDataURL("image/png");
+        document.getElementById("qrDownload").href = png;
+        document.getElementById("qrDownload").download = `qr_${name}.png`;
+
+        document.getElementById("qrCopy").onclick = async () => {
+          await navigator.clipboard.writeText(infoText);
+          alert("Texto copiado:\n\n" + infoText);
+        };
+      }, 120);
+
+      document.getElementById("qrModal").classList.remove("hidden");
+      document.getElementById("qrModal").classList.add("flex");
+    }
+    window.showQR = showQR;
+
+    function closeQR() {
+      document.getElementById("qrModal").classList.add("hidden");
+      document.getElementById("qrModal").classList.remove("flex");
+    }
+    window.closeQR = closeQR;
+
+    // ==============================
+    // 8) PDF CON TODOS LOS QR
+    // ==============================
+    document.getElementById("btnPdf").addEventListener("click", generateQrPdf);
+
+    function generateQrPdf() {
+      if (!currentSwitches.length) {
+        alert("No hay switches para generar el PDF.");
+        return;
+      }
+
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ unit: "pt", format: "letter" });
+
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
+      const margin = 40;
+      const qrSize = 90;
+      const qrPerRow = 3;
+      const colWidth = (pageWidth - margin * 2) / qrPerRow;
+      const rowHeight = qrSize + 40;
+
+      let x = margin;
+      let y = margin;
+
+      currentSwitches.forEach((sw, index) => {
+        const url = "https://famous-liger-26f653.netlify.app/switche.html?id=" + sw.qr_id;
+
+        // Crear QR temporal en el DOM
+        const tempDiv = document.createElement("div");
+        tempDiv.style.position = "absolute";
+        tempDiv.style.left = "-9999px";
+        document.body.appendChild(tempDiv);
+
+        new QRCode(tempDiv, {
+          text: url,
+          width: qrSize,
+          height: qrSize,
+          correctLevel: QRCode.CorrectLevel.M
+        });
+
+        const canvas = tempDiv.querySelector("canvas");
+        if (canvas) {
+          const imgData = canvas.toDataURL("image/png");
+          doc.addImage(imgData, "PNG", x, y, qrSize, qrSize);
+
+          doc.setFontSize(9);
+          doc.text(sw.name || "", x, y + qrSize + 12);
+          doc.text(sw.ip || "", x, y + qrSize + 24);
+          doc.text(sw.qr_id || "", x, y + qrSize + 36);
+        }
+
+        document.body.removeChild(tempDiv);
+
+        // siguiente posición
+        x += colWidth;
+        if ((index + 1) % qrPerRow === 0) {
+          x = margin;
+          y += rowHeight;
+
+          // nueva página si se llena
+          if (y + rowHeight > pageHeight - margin) {
+            doc.addPage();
+            y = margin;
+          }
+        }
+      });
+
+      doc.save("switches_qr.pdf");
+    }
+  </script>
+</body>
+</html>
